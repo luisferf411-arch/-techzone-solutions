@@ -1,0 +1,328 @@
+const STORAGE_KEY = "techzone_inventory_v1";
+const LOW_STOCK_THRESHOLD = 20;
+
+const state = {
+  items: [],
+  filterText: ""
+};
+
+const els = {
+  form: document.getElementById("inventory-form"),
+  nameInput: document.getElementById("product-name"),
+  categoryInput: document.getElementById("product-category"),
+  operationInput: document.getElementById("operation-type"),
+  priceInput: document.getElementById("product-price"),
+  stockInput: document.getElementById("product-stock"),
+  feedback: document.getElementById("form-feedback"),
+  clearBtn: document.getElementById("btn-clear-form"),
+  resetBtn: document.getElementById("btn-reset-demo"),
+  searchInput: document.getElementById("search-input"),
+  tbody: document.getElementById("inventory-tbody"),
+  totalItems: document.getElementById("metric-total-items"),
+  totalUnits: document.getElementById("metric-total-units"),
+  lowStockCount: document.getElementById("metric-low-stock"),
+  totalValue: document.getElementById("metric-total-value"),
+  statusIndicator: document.getElementById("status-indicator")
+};
+
+function setFeedback(message, type = "") {
+  els.feedback.textContent = message;
+  els.feedback.className = "feedback";
+  if (type) {
+    els.feedback.classList.add(type);
+  }
+}
+
+function sanitizeText(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;")
+    .trim();
+}
+
+function normalizeName(name) {
+  return name.trim().toLowerCase();
+}
+
+function saveToStorage() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state.items));
+}
+
+async function loadInitialData() {
+  const saved = localStorage.getItem(STORAGE_KEY);
+  if (saved) {
+    try {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed)) {
+        state.items = parsed;
+        els.statusIndicator.textContent = "Estado: Cargado desde localStorage";
+        render();
+        return;
+      }
+    } catch {
+      localStorage.removeItem(STORAGE_KEY);
+    }
+  }
+
+  try {
+    const response = await fetch("./data.json");
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    const data = await response.json();
+    state.items = Array.isArray(data.productos) ? data.productos : [];
+    saveToStorage();
+    els.statusIndicator.textContent = "Estado: Sincronizado con data.json";
+  } catch (error) {
+    console.warn("No se pudo leer data.json por fetch, usando respaldo inicial:", error);
+    state.items = [
+      {
+        id: "TZ-001",
+        name: "SSD NVMe 1TB PCIe 4.0",
+        category: "Almacenamiento",
+        price: 78.5,
+        stock: 34
+      },
+      {
+        id: "TZ-002",
+        name: "Mouse Inalámbrico Ergonomía",
+        category: "Periféricos",
+        price: 22.0,
+        stock: 12
+      }
+    ];
+    saveToStorage();
+    els.statusIndicator.textContent = "Estado: Respaldo local activo";
+  }
+
+  render();
+}
+
+function validateInput({ rawName, category, price, stock }) {
+  const cleanName = sanitizeText(rawName);
+  if (!cleanName || cleanName.length < 2) {
+    return { valid: false, error: "Ingresa un nombre de producto válido (mínimo 2 caracteres)." };
+  }
+
+  if (!category) {
+    return { valid: false, error: "Selecciona una categoría para el producto." };
+  }
+
+  if (!Number.isFinite(price) || price <= 0) {
+    return { valid: false, error: "El precio unitario debe ser un número mayor a 0." };
+  }
+
+  if (!Number.isInteger(stock) || stock <= 0) {
+    return { valid: false, error: "La cantidad debe ser un número entero mayor a 0." };
+  }
+
+  return {
+    valid: true,
+    data: {
+      name: cleanName,
+      category,
+      price: Number(price.toFixed(2)),
+      stock
+    }
+  };
+}
+
+function handleFormSubmit(event) {
+  event.preventDefault();
+
+  const rawName = els.nameInput.value;
+  const category = els.categoryInput.value;
+  const operation = els.operationInput.value;
+  const price = Number(els.priceInput.value);
+  const stock = Number(els.stockInput.value);
+
+  const check = validateInput({ rawName, category, price, stock });
+  if (!check.valid) {
+    setFeedback(check.error, "error");
+    return;
+  }
+
+  const { name, category: validCategory, price: validPrice, stock: qty } = check.data;
+  const existingIndex = state.items.findIndex(
+    (item) => normalizeName(item.name) === normalizeName(name)
+  );
+
+  if (operation === "sale") {
+    if (existingIndex === -1) {
+      setFeedback("No se puede registrar la venta: el producto no existe en el inventario.", "error");
+      return;
+    }
+
+    const currentItem = state.items[existingIndex];
+    if (qty > currentItem.stock) {
+      setFeedback(
+        `Stock insuficiente para "${currentItem.name}". Disponible: ${currentItem.stock} unidades.`,
+        "error"
+      );
+      return;
+    }
+
+    currentItem.stock -= qty;
+    currentItem.price = validPrice;
+    saveToStorage();
+    render();
+    setFeedback(
+      `Venta registrada: -${qty} u. de "${currentItem.name}" (quedan ${currentItem.stock} u.).`,
+      "success"
+    );
+    els.form.reset();
+    return;
+  }
+
+  if (existingIndex !== -1) {
+    state.items[existingIndex].stock += qty;
+    state.items[existingIndex].price = validPrice;
+    state.items[existingIndex].category = validCategory;
+    saveToStorage();
+    render();
+    setFeedback(
+      `Entrada sumada a "${state.items[existingIndex].name}" (nuevo stock: ${state.items[existingIndex].stock} u.).`,
+      "success"
+    );
+  } else {
+    const newItem = {
+      id: `TZ-${Date.now().toString().slice(-5)}`,
+      name,
+      category: validCategory,
+      price: validPrice,
+      stock: qty
+    };
+    state.items.unshift(newItem);
+    saveToStorage();
+    render();
+    setFeedback(`Producto "${newItem.name}" registrado correctamente.`, "success");
+  }
+
+  els.form.reset();
+}
+
+function adjustStock(id, delta) {
+  const item = state.items.find((prod) => prod.id === id);
+  if (!item) return;
+
+  const nextStock = item.stock + delta;
+  if (nextStock < 0) {
+    setFeedback(`El stock de "${item.name}" no puede ser negativo.`, "error");
+    return;
+  }
+
+  item.stock = nextStock;
+  saveToStorage();
+  render();
+}
+
+function deleteItem(id) {
+  state.items = state.items.filter((prod) => prod.id !== id);
+  saveToStorage();
+  render();
+  setFeedback("Producto eliminado del inventario.", "success");
+}
+
+function updateMetrics() {
+  const totalProducts = state.items.length;
+  const totalUnits = state.items.reduce((acc, item) => acc + item.stock, 0);
+  const lowStock = state.items.filter((item) => item.stock < LOW_STOCK_THRESHOLD).length;
+  const totalInventoryValue = state.items.reduce(
+    (acc, item) => acc + item.price * item.stock,
+    0
+  );
+
+  els.totalItems.textContent = String(totalProducts);
+  els.totalUnits.textContent = String(totalUnits);
+  els.lowStockCount.textContent = String(lowStock);
+  els.totalValue.textContent = `$${totalInventoryValue.toFixed(2)}`;
+}
+
+function renderTable() {
+  const query = state.filterText.trim().toLowerCase();
+  const filtered = state.items.filter(
+    (item) =>
+      item.name.toLowerCase().includes(query) ||
+      item.category.toLowerCase().includes(query)
+  );
+
+  if (filtered.length === 0) {
+    els.tbody.innerHTML = `
+      <tr>
+        <td colspan="6" style="text-align:center; color:#94a3b8; padding:1.5rem;">
+          No hay productos que coincidan con el filtro actual.
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  els.tbody.innerHTML = filtered
+    .map((item) => {
+      const isLow = item.stock < LOW_STOCK_THRESHOLD;
+      const rowClass = isLow ? 'class="stock-bajo"' : "";
+      const badgeClass = isLow ? "badge badge-bajo" : "badge badge-ok";
+      const statusText = isLow ? "Stock Bajo (< 20)" : "Disponible";
+
+      return `
+        <tr ${rowClass}>
+          <td><strong>${sanitizeText(item.name)}</strong><br /><small style="color:#94a3b8;">${sanitizeText(item.id)}</small></td>
+          <td>${sanitizeText(item.category)}</td>
+          <td>$${Number(item.price).toFixed(2)}</td>
+          <td><strong>${item.stock}</strong> u.</td>
+          <td><span class="${badgeClass}">${statusText}</span></td>
+          <td>
+            <div class="action-cell">
+              <button type="button" class="btn-sm" data-action="inc" data-id="${item.id}" title="Sumar 1 unidad">+1</button>
+              <button type="button" class="btn-sm" data-action="dec" data-id="${item.id}" title="Restar 1 unidad">-1</button>
+              <button type="button" class="btn-sm" data-action="del" data-id="${item.id}" title="Eliminar">Borrar</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    })
+    .join("");
+}
+
+function render() {
+  updateMetrics();
+  renderTable();
+}
+
+async function resetDemoData() {
+  localStorage.removeItem(STORAGE_KEY);
+  setFeedback("", "");
+  await loadInitialData();
+  setFeedback("Datos base restaurados desde data.json.", "success");
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  loadInitialData();
+
+  els.form.addEventListener("submit", handleFormSubmit);
+
+  els.clearBtn.addEventListener("click", () => {
+    els.form.reset();
+    setFeedback("", "");
+  });
+
+  els.resetBtn.addEventListener("click", resetDemoData);
+
+  els.searchInput.addEventListener("input", (event) => {
+    state.filterText = event.target.value;
+    renderTable();
+  });
+
+  els.tbody.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-action]");
+    if (!button) return;
+
+    const { action, id } = button.dataset;
+    if (action === "inc") adjustStock(id, 1);
+    if (action === "dec") adjustStock(id, -1);
+    if (action === "del") deleteItem(id);
+  });
+});
