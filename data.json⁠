@@ -1,0 +1,37 @@
+{
+  "metadatos": {
+    "version": "1.0.0",
+    "proyecto": "TechZone Solutions",
+    "institucion": "UNITEC"
+  },
+  "productos": [
+    {
+      "id": "TZ-101",
+      "name": "SSD NVMe 1TB PCIe 4.0",
+      "category": "Almacenamiento",
+      "price": 78.5,
+      "stock": 32
+    },
+    {
+      "id": "TZ-102",
+      "name": "Teclado Mecánico Compacto",
+      "category": "Periféricos",
+      "price": 45.0,
+      "stock": 14
+    },
+    {
+      "id": "TZ-103",
+      "name": "Router Wi-Fi 6 Dual Band",
+      "category": "Redes y Conectividad",
+      "price": 64.99,
+      "stock": 25
+    },
+    {
+      "id": "TZ-104",
+      "name": "Memoria RAM DDR4 16GB 3200MHz",
+      "category": "Componentes PC",
+      "price": 39.0,
+      "stock": 9
+    }
+  ]
+}
